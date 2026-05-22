@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Paint - Dự Đoán Quần Áo</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; text-align: center; background: #eceff1; padding-top: 30px; margin: 0; }
+        .box { max-width: 500px; margin: auto; background: white; padding: 25px; border-radius: 12px; box-shadow: 0 4px 15px rgba(0,0,0,0.1); }
+        h2 { color: #37474f; margin-bottom: 15px; }
+        
+        /* Thanh công cụ giống MS Paint */
+        .toolbar {
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            background: #f5f5f5;
+            padding: 10px;
+            border: 2px solid #cfd8dc;
+            border-bottom: none;
+            border-top-left-radius: 8px;
+            border-top-right-radius: 8px;
+        }
+        .tool-item { display: flex; flex-direction: column; align-items: center; font-size: 12px; color: #546e7a; }
+        .tool-item label { margin-bottom: 4px; font-weight: bold; }
+        
+        .btn-tool { padding: 6px 12px; font-size: 14px; border: 1px solid #b0bec5; background: white; cursor: pointer; border-radius: 4px; }
+        .btn-tool.active { background: #b0bec5; color: black; font-weight: bold; }
+        
+        input[type="color"] { border: none; width: 40px; height: 30px; cursor: pointer; background: transparent; }
+        input[type="range"] { width: 80px; cursor: pointer; }
+
+        canvas { 
+            border: 2px solid #cfd8dc; 
+            background: #ffffff; 
+            cursor: crosshair; 
+            border-bottom-left-radius: 8px;
+            border-bottom-right-radius: 8px;
+            display: block;
+        }
+        
+        /* Các nút bấm hành động */
+        .action-btns { margin-top: 20px; display: flex; justify-content: space-between; }
+        .btn-action { flex: 1; padding: 12px; font-size: 16px; margin: 0 5px; border: none; border-radius: 6px; cursor: pointer; color: white; font-weight: bold; transition: 0.2s; }
+        .btn-clear { background: #e53935; }
+        .btn-go { background: #43a047; }
+        .btn-action:hover { opacity: 0.9; }
+        
+        #result { margin-top: 20px; font-size: 22px; font-weight: bold; color: #263238; padding: 10px; background: #f1f8e9; border-radius: 6px; }
+    </style>
+</head>
+<body>
+
+<div class="box">
+    <h2>Hộp Vẽ Thời Trang Mini</h2>
+    
+    <div class="toolbar">
+        <div class="tool-item">
+            <label>Chế độ</label>
+            <div>
+                <button id="tool-brush" class="btn-tool active" onclick="setTool('brush')">✏️ Bút vẽ</button>
+                <button id="tool-eraser" class="btn-tool" onclick="setTool('eraser')">🧽 Cục tẩy</button>
+            </div>
+        </div>
+        
+        <div class="tool-item">
+            <label>Màu sắc</label>
+            <input type="color" id="colorPicker" value="#000000" onchange="updateColor(this.value)">
+        </div>
+        
+        <div class="tool-item">
+            <label>Nét vẽ: <span id="sizeVal">14</span>px</label>
+            <input type="range" id="sizePicker" min="4" max="40" value="14" oninput="updateSize(this.value)">
+        </div>
+    </div>
+
+    <canvas id="canvas" width="450" height="400"></canvas>
+    
+    <div class="action-btns">
+        <button class="btn-action btn-clear" onclick="clearArea()">🗑️ Xóa làm lại từ đầu</button>
+        <button class="btn-action btn-go" onclick="sendToAI()">🧠 AI Đoán Xem!</button>
+    </div>
+    
+    <div id="result">Kết quả hiển thị tại đây</div>
+</div>
+
+<script>
+    const canvas = document.getElementById('canvas');
+    const ctx = canvas.getContext('2d');
+    let drawing = false;
+
+    // Các biến quản lý trạng thái công cụ
+    let currentTool = 'brush'; // Mặc định là bút vẽ
+    let currentColor = '#000000'; // Mặc định màu đen
+    let currentSize = 14; // Mặc định kích thước nét vẽ
+
+    // Khởi tạo thuộc tính nét vẽ cơ bản (giúp nét vẽ mượt hơn, không bị đứt gãy)
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Đổ nền trắng mặc định ban đầu cho canvas
+    resetCanvas();
+
+    function resetCanvas() {
+        ctx.fillStyle = '#ffffff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+    }
+
+    // Các hàm cập nhật công cụ khi người dùng tương tác
+    function setTool(tool) {
+        currentTool = tool;
+        document.getElementById('tool-brush').classList.remove('active');
+        document.getElementById('tool-eraser').classList.remove('active');
+        
+        if (tool === 'brush') {
+            document.getElementById('tool-brush').classList.add('active');
+        } else if (tool === 'eraser') {
+            document.getElementById('tool-eraser').classList.add('active');
+        }
+    }
+
+    function updateColor(color) {
+        currentColor = color;
+        // Nếu đang chọn cục tẩy mà bấm chọn màu thì tự động chuyển về bút vẽ
+        if (currentTool === 'eraser') setTool('brush'); 
+    }
+
+    function updateSize(size) {
+        currentSize = size;
+        document.getElementById('sizeVal').innerText = size;
+    }
+
+    // Lập trình sự kiện chuột để vẽ trên Canvas
+    canvas.addEventListener('mousedown', (e) => { 
+        drawing = true; 
+        ctx.beginPath(); 
+        ctx.moveTo(e.offsetX, e.offsetY); 
+    });
+
+    canvas.addEventListener('mousemove', (e) => { 
+        if (!drawing) return;
+        
+        // Thiết lập cấu hình nét vẽ dựa trên công cụ hiện tại trước khi vẽ
+        ctx.lineWidth = currentSize;
+        if (currentTool === 'brush') {
+            ctx.strokeStyle = currentColor; // Vẽ màu tùy chọn
+        } else if (currentTool === 'eraser') {
+            ctx.strokeStyle = '#ffffff'; // Tẩy thực chất là vẽ màu trắng đè lên
+        }
+        
+        ctx.lineTo(e.offsetX, e.offsetY); 
+        ctx.stroke(); 
+    });
+
+    canvas.addEventListener('mouseup', () => drawing = false);
+    canvas.addEventListener('mouseout', () => drawing = false);
+    
+    // Hàm xóa toàn bộ canvas
+    function clearArea() {
+        resetCanvas();
+        document.getElementById('result').innerText = "Kết quả hiển thị tại đây";
+        document.getElementById('result').style.background = '#f1f8e9';
+    }
+
+    // Gửi ảnh canvas lên Flask server
+    function sendToAI() {
+        const resDiv = document.getElementById('result');
+        resDiv.innerText = "🧠 AI đang phân tích nét vẽ...";
+        resDiv.style.background = '#e3f2fd';
+        
+        const dataURL = canvas.toDataURL('image/png');
+
+        fetch('/predict', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ image: dataURL })
+        })
+        .then(res => res.json())
+        .then(data => {
+            if(data.prediction) {
+                resDiv.innerHTML = `Kết quả: <span style="color:#2e7d32">${data.prediction}</span> (${data.confidence})`;
+                resDiv.style.background = '#e8f5e9';
+            } else {
+                resDiv.innerText = "Lỗi xử lý ảnh.";
+                resDiv.style.background = '#ffebee';
+            }
+        })
+        .catch(() => {
+            resDiv.innerText = "Không kết nối được tới server.";
+            resDiv.style.background = '#ffebee';
+        });
+    }
+</script>
+</body>
+</html>
